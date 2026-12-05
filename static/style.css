@@ -330,6 +330,17 @@ body {
     white-space: nowrap;
 }
 
+@media (max-width: 640px) {
+    .work-header {
+        flex-direction: column;
+        gap: 0.375rem;
+    }
+
+    .work-dates {
+        white-space: normal;
+    }
+}
+
 .work-desc {
     font-size: 13px;
     color: var(--color-text-secondary);
