@@ -1,44 +1,65 @@
-import sys
-sys.path.insert(0, 'AiNFLProject')
-from fantasy_ml import predict_upcoming_week_topn
-from nfl import get_top_players_week
-from supabase import create_client
-from dotenv import load_dotenv
+import argparse
+import json
 import os
+from datetime import datetime, timezone
+from uuid import UUID
 
-load_dotenv(".env.local")
-supabase = create_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_SECRET_KEY"))
+from dotenv import load_dotenv
+from supabase import create_client
 
-positions = ["WR", "RB", "QB", "TE"]
-season = 2025
-scoring = "ppr"
 
-for position in positions:
+def main():
+    parser = argparse.ArgumentParser(description="Publish upcoming NFL projections")
+    parser.add_argument("--season", required=True, type=int)
+    parser.add_argument("--position", required=True, choices=("WR", "RB", "QB", "TE"))
+    parser.add_argument("--scoring", required=True, choices=("ppr", "half", "standard"))
+    parser.add_argument("--job-id", type=UUID)
+    args = parser.parse_args()
+
+    load_dotenv(".env.local")
+    db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
+    job_id = str(args.job_id) if args.job_id else None
+    if job_id is None:
+        job = db.rpc("request_nfl_prediction", {
+            "p_season": args.season, "p_position": args.position,
+            "p_scoring": args.scoring, "p_manual": True,
+        }).execute().data
+        if not job["dispatch"]:
+            print(f"Job {job['id']} is already {job['status']}.")
+            return
+        job_id = job["id"]
+
+    claimed = (
+        db.table("nfl_prediction_jobs").update({"status": "running"})
+        .eq("id", job_id).eq("status", "queued")
+        .eq("season", args.season).eq("position", args.position).eq("scoring", args.scoring)
+        .execute().data
+    )
+    if not claimed:
+        print(f"Job {job_id} is no longer queued for these inputs.")
+        return
+
     try:
-        df = predict_upcoming_week_topn(season=season, position=position, scoring=scoring, top_n=20)
-        rows = df.to_dict(orient="records")
-        mode = "prediction"
-        week = int(rows[0]["predicted_week"])
-    except Exception:
-        week, df_pl = get_top_players_week(season=season, week=None, position=position, top_n=20, scoring=scoring)
-        rows = df_pl.to_dicts()
-        mode = "historical"
+        from AiNFLProject.fantasy_ml import predict_upcoming_week_topn
 
-    for row in rows:
-        supabase.table("nfl_predictions").insert({
-            "position": position,
-            "season": season,
-            "scoring": scoring,
-            "week": week,
-            "mode": mode,
-            "player_name": row.get("player_name") or row.get("player"),
-            "team": row.get("team"),
-            "predicted_fantasy_points": row.get("predicted_fantasy_points"),
-            "fantasy_points": row.get("fantasy_points"),
-            "fp_prev1": row.get("fp_prev1"),
-            "fp_roll3": row.get("fp_roll3"),
-            "fp_roll5": row.get("fp_roll5"),
-            "fp_season_avg": row.get("fp_season_avg"),
-            "def_team": row.get("def_team"),
+        frame = predict_upcoming_week_topn(args.season, args.position, args.scoring, top_n=50)
+        if frame.empty or frame["predicted_week"].nunique() != 1:
+            raise ValueError("The model did not return projections for a single upcoming week.")
+        week = int(frame["predicted_week"].iloc[0])
+        rows = json.loads(frame.to_json(orient="records"))
+        db.rpc("publish_nfl_prediction", {
+            "p_job_id": job_id, "p_week": week, "p_rows": rows,
         }).execute()
-    print(f"Inserted {position}")
+        print(f"Published {len(rows)} {args.position} projections for {args.season} Week {week} ({args.scoring}).")
+    except Exception:
+        try:
+            db.table("nfl_prediction_jobs").update({
+                "status": "failed", "finished_at": datetime.now(timezone.utc).isoformat(),
+            }).eq("id", job_id).eq("status", "running").execute()
+        except Exception as status_error:
+            print(f"Could not update job status: {type(status_error).__name__}")
+        raise
+
+
+if __name__ == "__main__":
+    main()

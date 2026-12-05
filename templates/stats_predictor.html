@@ -166,7 +166,7 @@
             <h1>NFL Stat Predictor</h1>
             <p class="muted">Choose position, season, and scoring to fetch projections for the upcoming week
                 (auto-detected). Results will render below.</p>
-            <form>
+            <form id="prediction-form">
                 <label>Position
                     <select name="position">
                         <option>WR</option>
@@ -176,7 +176,7 @@
                     </select>
                 </label>
                 <label>Season
-                    <input type="number" name="season" value="2025" min="2015" max="2026">
+                    <input type="number" name="season" value="{{ current_season }}" min="2015" max="{{ current_season }}" required>
                 </label>
                 <label>Scoring
                     <select name="scoring">
@@ -186,11 +186,11 @@
                     </select>
                 </label>
                 <label>Number of Players
-                    <input type="number" name="top" value="10" min="5" max="50">
+                    <input type="number" name="top" value="10" min="5" max="50" required>
                 </label>
                 <div style="display:flex;align-items:flex-end;gap:10px;">
-                    <button type="button" onclick="fetchResults()">Get Results</button>
-                    <span class="pill" id="status-pill">Ready</span>
+                    <button type="submit">Get Results</button>
+                    <span class="pill" id="status-pill" role="status">Ready</span>
                 </div>
             </form>
         </div>
@@ -208,42 +208,75 @@
         const statusPill = document.getElementById("status-pill");
         const tableContainer = document.getElementById("table-container");
         const resultKind = document.getElementById("result-kind");
+        const form = document.getElementById("prediction-form");
+        const submitButton = form.querySelector("button");
 
-        async function fetchResults() {
-            const form = document.querySelector("form");
+        async function requestResults(url, options) {
+            const response = await fetch(url, { cache: "no-store", ...options });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.status) {
+                throw new Error(typeof data.detail === "string" ? data.detail : "Could not load the results.");
+            }
+            return data;
+        }
+
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
             const params = new URLSearchParams(new FormData(form));
-            statusPill.textContent = "Loading...";
-            resultKind.textContent = "Projection";
+            submitButton.disabled = true;
+            statusPill.textContent = "Loading…";
+            resultKind.textContent = "Pending";
+            tableContainer.textContent = "Checking for projections…";
             try {
-                const res = await fetch("/api/nfl/projections?" + params.toString());
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error || "Failed to load");
-                const rows = data.rows || [];
-                const weekLabel = data.mode === "prediction"
-                    ? `Week ${rows[0]?.predicted_week} (Predicted)`
-                    : `Week ${data.week} (Last Completed Week)`;
-
-                if (data.mode === "historical") {
-                    tableContainer.innerHTML = `<div class="info-banner">
-                        <i class="ti ti-info-circle" style="color: var(--color-accent); margin-right: 6px;"></i>
-                        The 2026 NFL season hasn't started yet. Showing top performers from Week ${data.week} of the most recently completed season. Predictions will be available once the season begins.
-                    </div>`;
-                } else {
-                    tableContainer.innerHTML = '';
+                let data = await requestResults("/api/nfl/projections?" + params, { method: "POST" });
+                const deadline = Date.now() + 5 * 60 * 1000;
+                if (data.job_id) {
+                    const jobUrl = `/api/nfl/prediction-jobs/${encodeURIComponent(data.job_id)}?top=${params.get("top")}`;
+                    while (data.status === "queued" || data.status === "running") {
+                        statusPill.textContent = data.status === "queued" ? "Queued" : "Generating…";
+                        tableContainer.textContent = "Generating predictions. This can take a few minutes.";
+                        if (Date.now() >= deadline) {
+                            tableContainer.textContent = "The job is still in progress. Click Get Results to check again.";
+                            return;
+                        }
+                        await new Promise(resolve => setTimeout(resolve, 5000));
+                        data = await requestResults(jobUrl);
+                    }
                 }
 
-                renderTable(rows, weekLabel);
-                statusPill.textContent = "Success";
+                if (data.status === "failed") {
+                    throw new Error("The prediction run failed or timed out. Please try again in a few minutes.");
+                }
+                if (data.status === "empty") {
+                    statusPill.textContent = "No results";
+                    resultKind.textContent = "Unavailable";
+                    tableContainer.textContent = "There are no published projections for this selection.";
+                    return;
+                }
+
+                tableContainer.textContent = "";
+                if (data.mode === "historical") {
+                    const banner = document.createElement("div");
+                    banner.className = "info-banner";
+                    banner.textContent = "Showing actual fantasy points from a completed week.";
+                    tableContainer.append(banner);
+                }
+                const resultType = data.mode === "prediction" ? "Predicted" : "Historical";
+                renderTable(data.rows, `Week ${data.week} (${resultType})`);
+                statusPill.textContent = "Ready";
             } catch (err) {
                 statusPill.textContent = "Error";
-                tableContainer.innerHTML = `<div class="muted">Error: ${err.message}</div>`;
+                resultKind.textContent = "Unavailable";
+                tableContainer.textContent = err.message;
+            } finally {
+                submitButton.disabled = false;
             }
-        }
+        });
 
         function formatValue(val) {
             if (val === null || val === undefined) return "";
             if (typeof val === "number") return Number.isInteger(val) ? val.toString() : val.toFixed(2);
-            return val;
+            return String(val).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
         }
 
         function renderTable(rows, badge) {
@@ -260,9 +293,9 @@
                 def_team: "Defense", def_fp_prev1: "Def Last Game", def_fp_roll3: "Def Last 3 Avg",
                 def_fp_roll5: "Def Last 5 Avg", def_fp_season_avg: "Def Season Avg",
             };
-            const keysAll = Object.keys(rows[0]);
-            const offense = offenseCols.filter(k => keysAll.includes(k));
-            const defense = defenseCols.filter(k => keysAll.includes(k));
+            const hasValue = key => rows.some(row => row[key] != null);
+            const offense = offenseCols.filter(hasValue);
+            const defense = defenseCols.filter(hasValue);
             const keys = [...offense, ...defense];
             const headerGroup = `<tr><th colspan="${offense.length}"></th>${defense.length ? `<th class="opp-header" colspan="${defense.length}">Opponent Stats</th>` : ''}</tr>`;
             const headerLabels = `<tr>${keys.map(k => `<th data-key="${k}">${labels[k] || k}</th>`).join("")}</tr>`;

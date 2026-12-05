@@ -60,7 +60,7 @@ def _resolve_fantasy_column(available: set[str], scoring: str) -> str:
     if scoring == "ppr":
         options = ("fantasy_points_ppr", "fantasy_points")
     elif scoring in ("half", "half_ppr", "0.5ppr"):
-        options = ("fantasy_points_half_ppr", "fantasy_points_hppr", "fantasy_points")
+        options = ("fantasy_points_half_ppr", "fantasy_points_hppr")
     elif scoring in ("standard", "std", "non_ppr"):
         options = ("fantasy_points", "fantasy_points_std", "fantasy_points_ppr")
     else:
@@ -86,6 +86,16 @@ def load_position_stats(season: int, position: str, scoring: str) -> Tuple[pl.Da
 
     if stats.is_empty():
         raise ValueError(f"No {position.upper()} stats found for season {season}.")
+
+    if scoring.lower() in ("half", "half_ppr", "0.5ppr"):
+        available = set(stats.columns)
+        half = _resolve_column(available, ("fantasy_points_half_ppr", "fantasy_points_hppr"), required=False)
+        if half is None:
+            standard = _resolve_column(available, ("fantasy_points", "fantasy_points_std"), required=True)
+            receptions = _resolve_column(available, ("receptions",), required=True)
+            stats = stats.with_columns(
+                (pl.col(standard) + 0.5 * pl.col(receptions).fill_null(0)).alias("fantasy_points_half_ppr")
+            )
 
     stats = stats.sort(["player_id", "season", "week"])
     fantasy_col = _resolve_fantasy_column(set(stats.columns), scoring)

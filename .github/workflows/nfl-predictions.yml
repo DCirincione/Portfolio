@@ -1,0 +1,55 @@
+name: Generate NFL predictions
+
+on:
+  workflow_dispatch:
+    inputs:
+      season:
+        description: NFL season
+        required: true
+        type: number
+      position:
+        description: Player position
+        required: true
+        type: choice
+        options: [WR, RB, QB, TE]
+      scoring:
+        description: Scoring format
+        required: true
+        type: choice
+        options: [ppr, half, standard]
+      job_id:
+        description: Job ID from the portfolio (leave blank for manual runs)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  predict:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: AiNFLProject/requirements.txt
+      - run: python -m pip install -r AiNFLProject/requirements.txt
+      - name: Generate and publish projections
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SEASON: ${{ inputs.season }}
+          POSITION: ${{ inputs.position }}
+          SCORING: ${{ inputs.scoring }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          args=(--season "$SEASON" --position "$POSITION" --scoring "$SCORING")
+          if [[ -n "$JOB_ID" ]]; then
+            args+=(--job-id "$JOB_ID")
+          fi
+          python seed_nfl.py "${args[@]}"
