@@ -180,19 +180,12 @@ function isRightDirection(r,c, dir, tar_r, tar_c){
 
 function makeTable(board_array, r, c, dir){
     tbl = document.createElement('table');
-    tbl.style.width = '300px';
-    tbl.style.fontSize = '30px';
     tbl.style.border = '1px solid black';
-    tbl.style.marginLeft = 'auto';
-    tbl.style.marginRight = 'auto';
-    tbl.style.tableLayout = 'fixed';
 
     for (let i = 0; i < 6; i++){
 	tr = tbl.insertRow();
 	for (let j = 0; j < 6; j++){
 	    td = tr.insertCell();
-	    td.style.width = '75px';
-	    td.style.height = '75px';
 	    td.style.textAlign = 'center';
 	    td.style.position = 'relative';
 	    if ((j + i)%2 == 0){

@@ -16,6 +16,7 @@
             margin: 32px auto 48px;
             padding: 0 28px;
             display: grid;
+            grid-template-columns: minmax(0, 1fr);
             gap: 18px;
         }
 
@@ -35,7 +36,7 @@
         form {
             display: grid;
             gap: 14px;
-            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
             align-items: end;
         }
 
@@ -49,6 +50,7 @@
 
         select,
         input {
+            min-width: 0;
             padding: 12px;
             border-radius: 12px;
             border: 0.5px solid var(--color-border-medium);
@@ -74,7 +76,12 @@
 
         .table-card {
             display: grid;
+            grid-template-columns: minmax(0, 1fr);
             gap: 12px;
+        }
+
+        .results-table-scroll {
+            overflow-x: auto;
         }
 
         table {
@@ -132,6 +139,12 @@
             margin-bottom: 16px;
             font-size: 13px;
             color: var(--color-text-secondary);
+        }
+
+        @media (max-width: 640px) {
+            .wrap {
+                padding-inline: 1rem;
+            }
         }
     </style>
 </head>
@@ -254,7 +267,10 @@
             const headerGroup = `<tr><th colspan="${offense.length}"></th>${defense.length ? `<th class="opp-header" colspan="${defense.length}">Opponent Stats</th>` : ''}</tr>`;
             const headerLabels = `<tr>${keys.map(k => `<th data-key="${k}">${labels[k] || k}</th>`).join("")}</tr>`;
             const body = rows.map(r => `<tr>${offense.map(k => `<td>${formatValue(r[k])}</td>`).join("")}${defense.map(k => `<td class="opp-cell">${formatValue(r[k])}</td>`).join("")}</tr>`).join("");
-            tableContainer.innerHTML += `<table><thead>${headerGroup}${headerLabels}</thead><tbody>${body}</tbody></table>`;
+            tableContainer.innerHTML += `
+                <div class="results-table-scroll" role="region" aria-label="NFL results table" tabindex="0">
+                    <table><thead>${headerGroup}${headerLabels}</thead><tbody>${body}</tbody></table>
+                </div>`;
             if (badge) resultKind.textContent = badge;
         }
     </script>

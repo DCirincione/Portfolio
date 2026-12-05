@@ -8,6 +8,15 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500&family=DM+Mono:wght@400;500&display=swap"
     rel="stylesheet" />
   <link rel="icon" href="/static/favicon.png" type="image/png" />
+  <style>
+    #gameboard table {
+      width: min(466px, calc(100% - 2rem));
+      height: min(466px, calc(100vw - 2rem));
+      margin-inline: auto;
+      table-layout: fixed;
+      font-size: clamp(16px, 6vw, 30px);
+    }
+  </style>
   <script>const GAME_NUM = {{ game_num }};</script>
   <script src="/static/watchgame.js"></script>
 </head>
@@ -27,7 +36,7 @@
 
   <h1 class="heading-class" id="matchup">No One (Dark) vs No One (Light)</h1>
   <h1 class="heading-class">Move <b id="move_num">0</b></h1>
-  <p class="center-para" id="gameboard">... The Game Will Begin Shortly</p>
+  <div class="center-para" id="gameboard">... The Game Will Begin Shortly</div>
   <h1 class="heading-class"><b id="cur_player">Dark</b> Player's Turn</h1>
   <h1 class="heading-class">
     Light Captures: <b id="light_cap">0</b> &nbsp;&nbsp;&nbsp;
